@@ -639,7 +639,7 @@ public:
 
     if (!is_void_return) {
       auto return_type_pointer = data.Ctx.getPointerType(return_type).getAsString(policy);
-      os << llvm::formatv("__c2pnk_ffi_output_buf_{1};\n", return_type_pointer, func_name);
+      os << llvm::formatv("*({0})__c2pnk_ffi_output_buf_{1};\n", return_type_pointer, func_name);
     }
     os << "})";
     os.flush();
