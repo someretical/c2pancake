@@ -40,12 +40,12 @@
             ]
         },
         {
-            "name": "(gdb) Debug c2pancake with uart.c",
+            "name": "(gdb) Debug c2pancake with ethernet.c",
             "type": "cppdbg",
             "request": "launch",
             "program": "${command:cmake.getLaunchTargetPath}",
             "args": [
-                "/home/tor/sDDF/drivers/serial/arm/uart.c",
+                "/home/tor/sDDF/drivers/network/imx/ethernet.c",
                 "--max-pass-retries=20",
                 // "--end=RewriteFunctionCalling",
                 "--skip=ConvertIntegerTypes",
@@ -60,11 +60,10 @@
                 "-mcpu=cortex-a53",
                 "-mtune=cortex-a53",
                 "-I/home/tor/microkit/board/maaxboard/debug/include",
-                "-I/home/tor/sDDF/examples/serial/include",
                 "-I/home/tor/sDDF/include",
                 "-I/home/tor/sDDF/include/microkit",
                 "-I/home/tor/sDDF/include/sddf/util/custom_libc",
-                "-I/home/tor/sDDF/drivers/serial/arm/include",
+                "-I/home/tor/sDDF/drivers/network/imx",
                 "-I/usr/lib/gcc-cross/aarch64-linux-gnu/13/include",
             ],
             "cwd": "${workspaceFolder}",

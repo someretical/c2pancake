@@ -242,30 +242,37 @@ public:
         data.program.globals.emplace_back(std::make_shared<pancake::DefineStmt>(
             var_decl->getName().str() + "_addr", llvm::formatv("(@base + {0})", addr).str()));
 
-        std::string value_str;
-        llvm::raw_string_ostream value_os(value_str);
-        value_os << "(";
-        switch (size_bytes) {
-        case 1:
-          value_os << "ld8";
-          break;
-        case 4:
-          value_os << "ld32";
-          break;
-        case 8:
-          value_os << "lds 1";
-          break;
-        default:
-          data.error = CreateRuntimeError(std::move(llvm::formatv(
-              "\n    at {0}\nUnsupported global variable {1} size: {2} bytes",
-              var_decl->getBeginLoc().printToString(data.Ctx.getSourceManager()), var_decl->getName(), size_bytes)));
-          return false;
+        // only create a "value" #define if the type is trivial
+        if (size_bytes == 1 || size_bytes == 4 || size_bytes == 8) {
+          std::string value_str;
+          llvm::raw_string_ostream value_os(value_str);
+          value_os << "(";
+          switch (size_bytes) {
+          case 1:
+            value_os << "ld8";
+            break;
+          case 2:
+            value_os << "ld16";
+            break;
+          case 4:
+            value_os << "ld32";
+            break;
+          case 8:
+            value_os << "lds 1";
+            break;
+            // default:
+            //   data.error = CreateRuntimeError(std::move(llvm::formatv(
+            //       "\n    at {0}\nUnsupported global variable {1} size: {2} bytes",
+            //       var_decl->getBeginLoc().printToString(data.Ctx.getSourceManager()), var_decl->getName(),
+            //       size_bytes)));
+            //   return false;
+          }
+          value_os << " (@base + " << addr << ")";
+          value_os << ")";
+          value_os.flush();
+          data.program.globals.emplace_back(
+              std::make_shared<pancake::DefineStmt>(var_decl->getName().str() + "_val", value_str));
         }
-        value_os << " (@base + " << addr << ")";
-        value_os << ")";
-        value_os.flush();
-        data.program.globals.emplace_back(
-            std::make_shared<pancake::DefineStmt>(var_decl->getName().str() + "_val", value_str));
         continue;
       }
 
@@ -411,7 +418,7 @@ public:
     return func_decl->getName().starts_with("__c2pnk_ffi_wrapper_");
   }
 
-  static auto ParseAstStmt(std::string text) -> Expected<pancake::StmtPtr> {
+  auto ParseAstStmt(std::string text) -> Expected<pancake::StmtPtr> {
     auto trim = [](const std::string &value) -> std::basic_string<char> {
       const auto begin = value.find_first_not_of(" \t\n");
       if (begin == std::string::npos)
@@ -461,7 +468,10 @@ public:
     if (equals != std::string::npos)
       return std::make_shared<pancake::AssignStmt>(std::make_shared<pancake::RawExpr>(text.substr(0, equals)),
                                                    std::make_shared<pancake::RawExpr>(text.substr(equals + 3)));
-    return CreateRuntimeError(llvm::formatv("Unsupported lowered statement: {0}", text));
+    PrintLogBegin(llvm::outs(), data.ps_ctx);
+    llvm::outs() << "Unsupported lowered statement: " << text << "\n";
+    return std::make_shared<pancake::ExprStmt>(std::make_shared<pancake::RawExpr>(text));
+    // return CreateRuntimeError(llvm::formatv("Unsupported lowered statement: {0}", text));
   }
 
   auto BuildAstStmt(Stmt *stmt) -> Expected<pancake::StmtPtr> {
@@ -662,6 +672,9 @@ public:
               case 1:
                 load_op = "ld8";
                 break;
+              case 2:
+                load_op = "ld16";
+                break;
               case 4:
                 load_op = "ld32";
                 break;
@@ -832,6 +845,10 @@ public:
       return replacement_text;
     }
 
+    if (auto *gcc_asm_stmt = llvm::dyn_cast<GCCAsmStmt>(stmt)) {
+      return gcc_asm_stmt->getAsmString() + "; /* TODO FIX THIS INLINE ASM */";
+    }
+
     return CreateRuntimeError(llvm::formatv("\n    at {0}\nUnexpected statement {1}", stmt->getStmtClassName(),
                                             stmt->getBeginLoc().printToString(data.Ctx.getSourceManager())));
   }
@@ -962,6 +979,10 @@ public:
           switch (heap_alignment.value()) {
           case 1: {
             os << "st8";
+            break;
+          }
+          case 2: {
+            os << "st16";
             break;
           }
           case 4: {
@@ -1125,6 +1146,9 @@ public:
           switch (size_bytes) {
           case 1:
             load_op = "ld8";
+            break;
+          case 2:
+            load_op = "ld16";
             break;
           case 4:
             load_op = "ld32";
@@ -1315,6 +1339,9 @@ public:
           case 1:
             load_op = "ld8";
             break;
+          case 2:
+            load_op = "ld16";
+            break;
           case 4:
             load_op = "ld32";
             break;
@@ -1340,7 +1367,11 @@ public:
         }
         os.flush();
         pre_stmts.insert(pre_stmts.end(), member_base_expr->pre_stmts.begin(), member_base_expr->pre_stmts.end());
-        return BuiltExpr(std::move(pre_stmts), final_expr, final_expr_type, member_base_expr->heap_alignment);
+        auto heap_alignment = member_base_expr->heap_alignment;
+        if (heap_alignment) {
+          heap_alignment = (size_t)data.Ctx.getTypeSizeInChars(final_expr_type).getQuantity();
+        }
+        return BuiltExpr(std::move(pre_stmts), final_expr, final_expr_type, heap_alignment);
       }
       return CreateRuntimeError(std::move(llvm::formatv(
           "\n    at {0}\nUnsupported member access: {1}",
